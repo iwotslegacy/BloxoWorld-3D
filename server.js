@@ -48,12 +48,12 @@ if(process.env.OWNER_PASSWORD){
   }
   save();
 }
-for(const [key,u] of Object.entries(db.users)){u.rank=u.isOwner||key===OWNER_USERNAME?"Owner":(u.rank||"Member");u.banned=!!u.banned;u.timeoutUntil=Number(u.timeoutUntil)||0;}
-function isOwner(u){return !!u&&(u.isOwner===true||u.username.toLowerCase()===OWNER_USERNAME);}
+for(const [key,u] of Object.entries(db.users)){u.rank=u.isOwner?"Owner":(key===OWNER_USERNAME?"Member":(u.rank||"Member"));u.banned=!!u.banned;u.timeoutUntil=Number(u.timeoutUntil)||0;}
+function isOwner(u){return !!u&&u.isOwner===true;}
 function save(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>{try{const tmp=DB_FILE+".tmp";fs.writeFileSync(tmp,JSON.stringify(db));fs.renameSync(tmp,DB_FILE);}catch(e){console.error("Save failed:",e.message);}},100); }
 function clean(s,max=18){return String(s||"").trim().replace(/[^a-zA-Z0-9 _.-]/g,"").slice(0,max);}
 function hash(password,salt){return crypto.scryptSync(password,salt,64).toString("hex");}
-function safeUser(u){return {username:u.username,money:u.money,xp:u.xp,level:Math.floor(u.xp/250)+1,inventory:u.inventory,bases:u.bases,online:!!u.online,rank:u.rank||"Member"};}
+function safeUser(u){return {username:u.username,money:u.money,xp:u.xp,level:Math.floor(u.xp/250)+1,inventory:u.inventory,bases:u.bases,online:!!u.online,rank:u.rank||"Member",isOwner:isOwner(u)};}
 function userByToken(socket){const u=db.users[socket.data.username];return u&&socket.data.authenticated?u:null;}
 function broadcast(){io.emit("world",publicWorld());}
 function publicWorld(){return {players:Object.values(db.users).map(safeUser),bases:db.bases.map(b=>({id:b.id,owner:b.owner,name:b.name,lat:b.lat,lng:b.lng,level:b.level,shield:b.shield})),market:db.market.slice(-30).reverse(),leaderboard:Object.values(db.users).sort((a,b)=>b.money-a.money).slice(0,10).map(u=>({username:u.username,money:u.money,level:Math.floor(u.xp/250)+1})),online:Object.values(db.users).filter(u=>u.online).length};}
