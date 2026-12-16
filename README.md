@@ -1,35 +1,33 @@
-# BloxoWorld 3D
+# 🌍 BloxoWorld 3D
 
-A multiplayer globe-building and underground exploration game.
+**Build your empire. Explore the planet. Dig deep. Protect what’s yours.**
 
-## Run locally
-1. Install Node.js 20 or newer.
-2. Run `npm install`.
-3. Run `npm start`.
-4. Open http://localhost:3000 in multiple browser windows to test multiplayer.
+BloxoWorld 3D is a multiplayer globe-based adventure where players claim locations around the world, build underground bases, gather valuable resources and grow their fortune. Explore the 3D Earth, take on jobs, trade with other explorers and compete to become one of the richest players.
 
-## Deploy on Render
-- Create a **Web Service** connected to this repository.
-- Build command: `npm install`
-- Start command: `npm start`
-- Use a persistent disk mounted at `/opt/render/project/src/data` and set `DATA_DIR=/opt/render/project/src/data` to keep accounts and bases between deploys. Without a persistent disk, local JSON data may be reset on redeploy.
+## 🌎 Explore the world
+Travel around an interactive 3D globe and choose where to establish your underground operation. Rotate the planet, zoom in and discover locations selected by players around the world.
 
-## Features
-- Interactive 3D Earth globe with selectable build locations.
-- Accounts, jobs, wallet, player-to-player transfers and global chat.
-- Digging/mining with depth-based rarity and rare relic drops.
-- Underground bases, vault upgrades, hidden locations and raid attempts.
-- Player marketplace, quick-sell, inventory and leaderboards.
+## ⛏️ Mine for treasure
+Head underground and dig for resources. Discover common materials, valuable ores and rare finds. Upgrade your base to reach deeper layers, where more valuable discoveries await.
 
-This is an early playable foundation. The game economy is virtual and does not connect to real money or external game servers.
+## 🏠 Build your underground base
+Claim a location and develop your own underground hideout. Upgrade your base, expand your operation and keep an eye on rival explorers.
 
-## Owner account and moderation
-Set these environment variables on Render (and locally when testing):
-- `OWNER_USERNAME=iwotslegacy`
-- `OWNER_PASSWORD=<a strong private password>`
+## 💰 Earn, trade and grow
+- Take jobs to earn money and experience.
+- Build up your inventory by mining.
+- Quick-sell resources for instant money.
+- List items on the player marketplace.
+- Buy discoveries from other players.
+- Send money to other explorers.
+- Climb the richest-player leaderboard.
 
-The owner account is created automatically when the server starts if it does not exist. If it already exists, its password is refreshed from `OWNER_PASSWORD` on startup. Never commit the password to this repository.
+## 💬 Play together
+Meet other explorers through the public world chat, see who is online and take part in a shared multiplayer world. Your progress, bases and economy are part of the same game world.
 
-After signing in as the owner, open **⚙ Owner** for timeout, ban/unban, set money, locate bases, change usernames, set/remove ranks, morph preview and RemoteSpy. Moderation actions are validated server-side. Morph as is a player-view preview (the game does not currently have 3D player avatars to physically transform).
+## ✨ What makes BloxoWorld different?
+BloxoWorld combines a real-world-inspired globe with resource collection, base building, progression and a player-driven economy. Whether you want to become a wealthy trader, a dedicated miner or a powerful base owner, the world is yours to explore.
 
-The public world chat is visible to all logged-in players. Timed-out players cannot send chat messages; banned players cannot log in.
+---
+
+*BloxoWorld 3D is an independently developed game. All currency and items are fictional and have no real-world monetary value.*
