@@ -38,10 +38,22 @@ const JOBS = [
 let db = {users:{},bases:[],market:[],messages:[],nextBase:1,nextListing:1};
 try { if(fs.existsSync(DB_FILE)) db = {...db,...JSON.parse(fs.readFileSync(DB_FILE,"utf8"))}; } catch(e) { console.error("Could not read save file:",e.message); }
 let saveTimer;
+const OWNER_USERNAME=clean(process.env.OWNER_USERNAME||"iwotslegacy").toLowerCase();
+if(process.env.OWNER_PASSWORD){
+  const ownerSalt=crypto.randomBytes(16).toString("hex");
+  if(!db.users[OWNER_USERNAME]){
+    db.users[OWNER_USERNAME]={username:process.env.OWNER_USERNAME||"iwotslegacy",passwordHash:hash(process.env.OWNER_PASSWORD,ownerSalt),salt:ownerSalt,money:50000,xp:2500,inventory:{},bases:[],lastJob:0,lastDig:0,created:Date.now(),online:false,rank:"Owner",isOwner:true};
+  }else{
+    const owner=db.users[OWNER_USERNAME];owner.username=process.env.OWNER_USERNAME||"iwotslegacy";owner.passwordHash=hash(process.env.OWNER_PASSWORD,ownerSalt);owner.salt=ownerSalt;owner.rank="Owner";owner.isOwner=true;owner.banned=false;
+  }
+  save();
+}
+for(const [key,u] of Object.entries(db.users)){u.rank=u.isOwner||key===OWNER_USERNAME?"Owner":(u.rank||"Member");u.banned=!!u.banned;u.timeoutUntil=Number(u.timeoutUntil)||0;}
+function isOwner(u){return !!u&&(u.isOwner===true||u.username.toLowerCase()===OWNER_USERNAME);}
 function save(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>{try{const tmp=DB_FILE+".tmp";fs.writeFileSync(tmp,JSON.stringify(db));fs.renameSync(tmp,DB_FILE);}catch(e){console.error("Save failed:",e.message);}},100); }
 function clean(s,max=18){return String(s||"").trim().replace(/[^a-zA-Z0-9 _.-]/g,"").slice(0,max);}
 function hash(password,salt){return crypto.scryptSync(password,salt,64).toString("hex");}
-function safeUser(u){return {username:u.username,money:u.money,xp:u.xp,level:Math.floor(u.xp/250)+1,inventory:u.inventory,bases:u.bases,online:!!u.online};}
+function safeUser(u){return {username:u.username,money:u.money,xp:u.xp,level:Math.floor(u.xp/250)+1,inventory:u.inventory,bases:u.bases,online:!!u.online,rank:u.rank||"Member"};}
 function userByToken(socket){const u=db.users[socket.data.username];return u&&socket.data.authenticated?u:null;}
 function broadcast(){io.emit("world",publicWorld());}
 function publicWorld(){return {players:Object.values(db.users).map(safeUser),bases:db.bases.map(b=>({id:b.id,owner:b.owner,name:b.name,lat:b.lat,lng:b.lng,level:b.level,shield:b.shield})),market:db.market.slice(-30).reverse(),leaderboard:Object.values(db.users).sort((a,b)=>b.money-a.money).slice(0,10).map(u=>({username:u.username,money:u.money,level:Math.floor(u.xp/250)+1})),online:Object.values(db.users).filter(u=>u.online).length};}
@@ -55,6 +67,7 @@ io.on("connection",socket=>{
   socket.emit("hello",{message:"Welcome to BloxoWorld"});
   socket.on("register",({username,password}={})=>{
     username=clean(username);
+    if(username.toLowerCase()===OWNER_USERNAME)return fail(socket,"That username is reserved.");
     if(username.length<3||username.length>18||!password||password.length<6)return fail(socket,"Use a 3–18 character username and password of at least 6 characters.");
     const key=username.toLowerCase();if(db.users[key])return fail(socket,"That username is already taken.");
     const salt=crypto.randomBytes(16).toString("hex");
@@ -64,7 +77,8 @@ io.on("connection",socket=>{
   socket.on("login",({username,password}={})=>{
     const key=clean(username).toLowerCase(),u=db.users[key];
     if(!u||!password||hash(password,u.salt)!==u.passwordHash)return fail(socket,"Incorrect username or password.");
-    socket.data.username=key;socket.data.authenticated=true;u.online=true;save();ok(socket,"Welcome back, "+u.username+"!");sendState(socket);broadcast();
+    if(u.banned&&!isOwner(u))return fail(socket,"This account is banned"+(u.banReason?": "+u.banReason:"")+".");
+    socket.data.username=key;socket.data.authenticated=true;socket.data.isOwner=isOwner(u);u.online=true;save();ok(socket,"Welcome back, "+u.username+"!");sendState(socket);broadcast();
   });
   socket.on("job",({jobId}={})=>{
     const u=userByToken(socket);if(!u)return fail(socket,"Log in first.");
@@ -132,9 +146,54 @@ io.on("connection",socket=>{
   });
   socket.on("chat",({message}={})=>{
     const u=userByToken(socket);if(!u)return fail(socket,"Log in to chat.");
+    if(u.timeoutUntil>Date.now()&&!isOwner(u))return fail(socket,"You are timed out for "+Math.ceil((u.timeoutUntil-Date.now())/1000)+" more seconds.");
     const msg=String(message||"").trim().slice(0,240);if(!msg)return;
-    const entry={username:u.username,message:msg,time:Date.now()};db.messages.push(entry);db.messages=db.messages.slice(-60);io.emit("chatMessage",entry);save();
+    const entry={username:u.username,message:msg,time:Date.now()};db.messages.push(entry);db.messages=db.messages.slice(-100);io.emit("chatMessage",entry);
+    for(const watcher of io.sockets.sockets.values()){if(watcher.data.isOwner&&watcher.data.spyTarget&&watcher.data.spyTarget.toLowerCase()===u.username.toLowerCase())watcher.emit("spyMessage",entry);}
+    save();
   });
+
+  socket.on("adminAction",({action,target,value,reason,duration}={})=>{
+    const actor=userByToken(socket);if(!isOwner(actor))return fail(socket,"Owner access required.");
+    const key=clean(target,18).toLowerCase(),victim=db.users[key];
+    if(!victim)return fail(socket,"Player account not found.");
+    if(isOwner(victim)&&action!=="locate"&&action!=="morphas"&&action!=="spy")return fail(socket,"You cannot moderate the owner account.");
+    if(action==="timeout"){
+      const mins=Math.max(1,Math.min(10080,Math.floor(Number(duration)||5)));victim.timeoutUntil=Date.now()+mins*60000;
+      io.emit("notice",{type:"info",message:victim.username+" has been timed out for "+mins+" minute(s)."});
+      socket.emit("adminResult",{action,message:victim.username+" timed out for "+mins+" minute(s)."});
+    }else if(action==="ban"){
+      victim.banned=true;victim.banReason=String(reason||"Banned by owner").slice(0,120);victim.online=false;
+      for(const client of io.sockets.sockets.values()){if(client.data.username===key){client.emit("notice",{type:"error",message:"Your account has been banned: "+victim.banReason});client.disconnect(true);}}
+      socket.emit("adminResult",{action,message:victim.username+" has been banned."});
+    }else if(action==="unban"){
+      victim.banned=false;victim.banReason="";socket.emit("adminResult",{action,message:victim.username+" has been unbanned."});
+    }else if(action==="setmoney"){
+      const amount=Math.floor(Number(value));if(!Number.isSafeInteger(amount)||amount<0||amount>1000000000000)return fail(socket,"Enter a valid balance from 0 to 1 trillion.");
+      victim.money=amount;socket.emit("adminResult",{action,message:victim.username+"'s balance is now $"+amount.toLocaleString()+"."});
+    }else if(action==="locate"){
+      const bases=db.bases.filter(b=>b.owner.toLowerCase()===key);
+      socket.emit("adminResult",{action,message:bases.length?bases.map(b=>b.name+": "+b.lat.toFixed(4)+", "+b.lng.toFixed(4)+" (base #"+b.id+")").join("\n"):"This player has no bases.",bases});
+    }else if(action==="username"){
+      const next=clean(value,18),nextKey=next.toLowerCase();if(next.length<3||db.users[nextKey])return fail(socket,"New username must be 3–18 characters and unused.");
+      delete db.users[key];victim.username=next;db.users[nextKey]=victim;
+      db.bases.forEach(b=>{if(b.owner.toLowerCase()===key)b.owner=next;});
+      db.market.forEach(l=>{if(l.seller.toLowerCase()===key)l.seller=next;});
+      db.messages.forEach(m=>{if(m.username.toLowerCase()===key)m.username=next;});
+      for(const client of io.sockets.sockets.values()){if(client.data.username===key)client.data.username=nextKey;}
+      socket.emit("adminResult",{action,message:"Username changed to "+next+"."});
+    }else if(action==="setrank"){
+      const rank=clean(value,24);if(!rank)return fail(socket,"Enter a rank name.");victim.rank=rank;socket.emit("adminResult",{action,message:victim.username+"'s rank is now "+rank+"."});
+    }else if(action==="removerank"){
+      victim.rank="Member";socket.emit("adminResult",{action,message:victim.username+"'s custom rank was removed."});
+    }else if(action==="morphas"){
+      socket.data.morphTarget=key;socket.emit("adminResult",{action,message:"Morph preview active: viewing "+victim.username+". Your owner permissions remain unchanged.",player:safeUser(victim)});
+    }else if(action==="spy"){
+      socket.data.spyTarget=key;socket.emit("adminResult",{action,message:"RemoteSpy is now watching "+victim.username+".",messages:db.messages.filter(m=>m.username.toLowerCase()===key).slice(-30)});
+    }else return fail(socket,"Unknown admin action.");
+    save();sendState(socket);broadcast();
+  });
+  socket.on("adminStopSpy",()=>{if(socket.data.isOwner){socket.data.spyTarget=null;socket.emit("adminResult",{action:"spy",message:"RemoteSpy stopped."});}});
   socket.on("disconnect",()=>{const u=userByToken(socket);if(u){u.online=false;save();broadcast();}});
 });
 server.listen(PORT,()=>console.log("BloxoWorld running on port "+PORT));
